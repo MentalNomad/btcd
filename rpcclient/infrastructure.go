@@ -1645,6 +1645,18 @@ func (c *Client) BackendVersion() (BackendVersion, error) {
 	if c.backendVersion != nil {
 		return c.backendVersion, nil
 	}
+	if _, btg := c.btgActivationHeight(); btg {
+		info, err := c.GetNetworkInfo()
+		if err != nil {
+			return nil, fmt.Errorf("unable to detect BTG Core version: %w", err)
+		}
+		version, err := parseBTGCoreVersion(info.Version, info.SubVersion)
+		if err != nil {
+			return nil, err
+		}
+		c.backendVersion = version
+		return version, nil
+	}
 
 	// We'll start by calling GetInfo. This method doesn't exist for
 	// bitcoind nodes as of v0.16.0, so we'll assume the client is connected

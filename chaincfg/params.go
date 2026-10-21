@@ -177,6 +177,11 @@ const (
 // used by Bitcoin applications to differentiate networks as well as addresses
 // and keys for one network from those intended for use on another network.
 type Params struct {
+	// BTGActivationHeight explicitly selects BTG Core header and ECDSA
+	// behavior in wallet/backend adapters. Nil preserves Bitcoin behavior.
+	// Treat the pointed value as immutable, like the other network params.
+	BTGActivationHeight *uint32
+
 	// Name defines a human-readable identifier for the network.
 	Name string
 
