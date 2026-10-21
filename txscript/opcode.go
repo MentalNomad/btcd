@@ -1979,6 +1979,15 @@ func opcodeCodeSeparator(op *opcode, data []byte, vm *Engine) error {
 //
 // Stack transformation: [... signature pubkey] -> [... bool]
 func opcodeCheckSig(op *opcode, data []byte, vm *Engine) error {
+	// Under BTG ForkID rules, an empty signature must not bypass the
+	// prohibition on amount-less legacy verification through a script such
+	// as CHECKSIG OP_NOT. Keep tapscript's separate signature rules intact.
+	if vm.taprootCtx == nil {
+		if err := vm.checkForkIDSpendVersion(); err != nil {
+			return err
+		}
+	}
+
 	pkBytes, err := vm.dstack.PopByteArray()
 	if err != nil {
 		return err
@@ -2230,6 +2239,9 @@ func opcodeCheckMultiSig(op *opcode, data []byte, vm *Engine) error {
 			"tapscript execution")
 		return scriptError(ErrTapscriptCheckMultisig, str)
 	}
+	if err := vm.checkForkIDSpendVersion(); err != nil {
+		return err
+	}
 
 	numKeys, err := vm.dstack.PopInt()
 	if err != nil {
@@ -2413,7 +2425,11 @@ func opcodeCheckMultiSig(op *opcode, data []byte, vm *Engine) error {
 				)
 			}
 
-			hash, err = calcWitnessSignatureHashRaw(script, sigHashes, hashType,
+			calc := calcWitnessSignatureHashRaw
+			if vm.hasFlag(ScriptVerifyForkID) {
+				calc = calcWitnessSignatureHashRawForkID
+			}
+			hash, err = calc(script, sigHashes, hashType,
 				&vm.tx, vm.txIdx, vm.inputAmount)
 			if err != nil {
 				return err

@@ -1051,10 +1051,10 @@ func TestTaprootReferenceTests(t *testing.T) {
 			return fmt.Errorf("unable to read file: %v", err)
 		}
 
-		// All the JSON files have a trailing comma and a new line
-		// character, so we'll remove that here before attempting to
-		// parse it.
-		testJson = bytes.TrimSuffix(testJson, []byte(",\n"))
+		// The JSON files have a trailing comma. Trim whitespace first so
+		// this also handles Windows checkouts with CRLF line endings.
+		testJson = bytes.TrimSpace(testJson)
+		testJson = bytes.TrimSuffix(testJson, []byte(","))
 
 		var testCase taprootJsonTest
 		if err := json.Unmarshal(testJson, &testCase); err != nil {

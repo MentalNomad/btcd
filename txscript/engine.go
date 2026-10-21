@@ -118,6 +118,11 @@ const (
 	// ScriptVerifyConstScriptCode fails non-segwit scripts if a signature
 	// match is found in the script code or if OP_CODESEPARATOR is used.
 	ScriptVerifyConstScriptCode
+
+	// ScriptVerifyForkID requires ECDSA signatures to use the ForkID hash
+	// type and selects BTG's ForkID digest for SegWit v0 verification. This
+	// validation flag is opt-in and does not affect Bitcoin's default behavior.
+	ScriptVerifyForkID
 )
 
 const (
@@ -1156,15 +1161,36 @@ func (vm *Engine) subScript() []byte {
 // checkHashTypeEncoding returns whether or not the passed hashtype adheres to
 // the strict encoding requirements if enabled.
 func (vm *Engine) checkHashTypeEncoding(hashType SigHashType) error {
+	if vm.hasFlag(ScriptVerifyForkID) && hashType&SigHashForkID == 0 {
+		return scriptError(ErrInvalidSigHashType,
+			"ForkID flag set but signature hash type does not include ForkID")
+	}
+
 	if !vm.hasFlag(ScriptVerifyStrictEncoding) {
 		return nil
 	}
 
 	sigHashType := hashType & ^SigHashAnyOneCanPay
+	if vm.hasFlag(ScriptVerifyForkID) {
+		sigHashType &^= SigHashForkID
+	}
 	if sigHashType < SigHashAll || sigHashType > SigHashSingle {
 		str := fmt.Sprintf("invalid hash type 0x%x", hashType)
 		return scriptError(ErrInvalidSigHashType, str)
 	}
+	return nil
+}
+
+// checkForkIDSpendVersion prevents the amount-less legacy sighash path from
+// interpreting BTG ForkID signatures using Bitcoin's legacy digest.
+func (vm *Engine) checkForkIDSpendVersion() error {
+	if vm.hasFlag(ScriptVerifyForkID) &&
+		!vm.isWitnessVersionActive(BaseSegwitWitnessVersion) {
+
+		return scriptError(ErrInvalidSigHashType,
+			"ForkID verification requires an amount-aware SegWit v0 spend")
+	}
+
 	return nil
 }
 

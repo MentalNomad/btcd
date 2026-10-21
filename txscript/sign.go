@@ -35,6 +35,22 @@ func RawTxInWitnessSignature(tx *wire.MsgTx, sigHashes *TxSigHashes, idx int,
 	return append(signature.Serialize(), byte(hashType)), nil
 }
 
+// RawTxInWitnessSignatureForkID returns a DER signature with its hash-type
+// suffix, using the explicit BTG ForkID 79 SegWit v0 digest.
+func RawTxInWitnessSignatureForkID(tx *wire.MsgTx,
+	sigHashes *TxSigHashes, idx int, amt int64, subScript []byte,
+	hashType SigHashType, key *btcec.PrivateKey) ([]byte, error) {
+	hash, err := calcWitnessSignatureHashRawForkID(
+		subScript, sigHashes, hashType, tx, idx, amt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	signature := ecdsa.Sign(key, hash)
+	return append(signature.Serialize(), byte(hashType)), nil
+}
+
 // WitnessSignature creates an input witness stack for tx to spend BTC sent
 // from a previous output to the owner of privKey using the p2wkh script
 // template. The passed transaction must contain all the inputs and outputs as
@@ -61,6 +77,29 @@ func WitnessSignature(tx *wire.MsgTx, sigHashes *TxSigHashes, idx int, amt int64
 	// A witness script is actually a stack, so we return an array of byte
 	// slices here, rather than a single byte slice.
 	return wire.TxWitness{sig, pkData}, nil
+}
+
+// WitnessSignatureForkID creates an input witness using the explicit BTG
+// ForkID 79 SegWit v0 digest.
+func WitnessSignatureForkID(tx *wire.MsgTx, sigHashes *TxSigHashes, idx int,
+	amt int64, subscript []byte, hashType SigHashType,
+	privKey *btcec.PrivateKey, compress bool) (wire.TxWitness, error) {
+	sig, err := RawTxInWitnessSignatureForkID(
+		tx, sigHashes, idx, amt, subscript, hashType, privKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	pubKey := privKey.PubKey()
+	var pubKeyData []byte
+	if compress {
+		pubKeyData = pubKey.SerializeCompressed()
+	} else {
+		pubKeyData = pubKey.SerializeUncompressed()
+	}
+
+	return wire.TxWitness{sig, pubKeyData}, nil
 }
 
 // RawTxInTaprootSignature returns a valid schnorr signature required to
@@ -176,7 +215,6 @@ func RawTxInTapscriptSignature(tx *wire.MsgTx, sigHashes *TxSigHashes, idx int,
 // the given transaction, with hashType appended to it.
 func RawTxInSignature(tx *wire.MsgTx, idx int, subScript []byte,
 	hashType SigHashType, key *btcec.PrivateKey) ([]byte, error) {
-
 	hash, err := CalcSignatureHash(subScript, hashType, tx, idx)
 	if err != nil {
 		return nil, err

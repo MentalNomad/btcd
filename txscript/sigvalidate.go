@@ -109,6 +109,9 @@ func parseBaseSigAndPubkey(pkBytes, fullSigBytes []byte,
 // encoded.
 func newBaseSigVerifier(pkBytes, fullSigBytes []byte,
 	vm *Engine) (*baseSigVerifier, error) {
+	if err := vm.checkForkIDSpendVersion(); err != nil {
+		return nil, err
+	}
 
 	pubKey, sig, hashType, err := parseBaseSigAndPubkey(
 		pkBytes, fullSigBytes, vm,
@@ -208,7 +211,11 @@ func (s *baseSegwitSigVerifier) Verify() verifyResult {
 		sigHashes = NewTxSigHashes(&s.vm.tx, s.vm.prevOutFetcher)
 	}
 
-	sigHash, err := calcWitnessSignatureHashRaw(
+	calc := calcWitnessSignatureHashRaw
+	if s.vm.hasFlag(ScriptVerifyForkID) {
+		calc = calcWitnessSignatureHashRawForkID
+	}
+	sigHash, err := calc(
 		s.subScript, sigHashes, s.hashType, &s.vm.tx, s.vm.txIdx,
 		s.vm.inputAmount,
 	)

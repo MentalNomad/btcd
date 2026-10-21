@@ -28,11 +28,15 @@ const (
 	SigHashNone         SigHashType = 0x2
 	SigHashSingle       SigHashType = 0x3
 	SigHashAnyOneCanPay SigHashType = 0x80
+	// SigHashForkID selects the replay-protected BIP143 digest extension.
+	SigHashForkID SigHashType = 0x40
 
 	// sigHashMask defines the number of bits of the hash type which is used
 	// to identify which outputs are signed.
 	sigHashMask = 0x1f
 )
+
+const btgForkID uint32 = 79
 
 const (
 	// blankCodeSepValue is the value of the code separator position in the
@@ -196,6 +200,31 @@ func calcSignatureHash(sigScript []byte, hashType SigHashType, tx *wire.MsgTx, i
 // the produced signature to be invalid.
 func calcWitnessSignatureHashRaw(subScript []byte, sigHashes *TxSigHashes,
 	hashType SigHashType, tx *wire.MsgTx, idx int, amt int64) ([]byte, error) {
+	return calcWitnessSignatureHashRawWithForkID(
+		subScript, sigHashes, hashType, tx, idx, amt, false,
+	)
+}
+
+// calcWitnessSignatureHashRawForkID computes a BTG ForkID witness digest.
+// The caller must select this explicitly; the same sighash flag bit is an
+// otherwise undefined Bitcoin hash-type bit and must not change Bitcoin's
+// default digest semantics.
+func calcWitnessSignatureHashRawForkID(subScript []byte,
+	sigHashes *TxSigHashes, hashType SigHashType, tx *wire.MsgTx,
+	idx int, amt int64) ([]byte, error) {
+	if hashType&SigHashForkID == 0 {
+		return nil, scriptError(ErrInvalidSigHashType,
+			"BTG ForkID digest requires the ForkID hash-type bit")
+	}
+
+	return calcWitnessSignatureHashRawWithForkID(
+		subScript, sigHashes, hashType, tx, idx, amt, true,
+	)
+}
+
+func calcWitnessSignatureHashRawWithForkID(subScript []byte,
+	sigHashes *TxSigHashes, hashType SigHashType, tx *wire.MsgTx, idx int,
+	amt int64, useForkID bool) ([]byte, error) {
 
 	// As a sanity check, ensure the passed input index for the transaction
 	// is valid.
@@ -299,7 +328,11 @@ func calcWitnessSignatureHashRaw(subScript []byte, sigHashes *TxSigHashes,
 		// hash type.
 		binary.LittleEndian.PutUint32(scratch[:], tx.LockTime)
 		w.Write(scratch[:4])
-		binary.LittleEndian.PutUint32(scratch[:], uint32(hashType))
+		forkHashType := uint32(hashType)
+		if useForkID {
+			forkHashType |= btgForkID << 8
+		}
+		binary.LittleEndian.PutUint32(scratch[:], forkHashType)
 		w.Write(scratch[:4])
 
 		return nil
@@ -319,6 +352,20 @@ func CalcWitnessSigHash(script []byte, sigHashes *TxSigHashes, hType SigHashType
 	}
 
 	return calcWitnessSignatureHashRaw(script, sigHashes, hType, tx, idx, amt)
+}
+
+// CalcWitnessSigHashForkID computes a SegWit v0 digest using BTG's explicit
+// ForkID 79 extension. The hash type must include SigHashForkID.
+func CalcWitnessSigHashForkID(script []byte, sigHashes *TxSigHashes,
+	hType SigHashType, tx *wire.MsgTx, idx int, amt int64) ([]byte, error) {
+	const scriptVersion = 0
+	if err := checkScriptParses(scriptVersion, script); err != nil {
+		return nil, err
+	}
+
+	return calcWitnessSignatureHashRawForkID(
+		script, sigHashes, hType, tx, idx, amt,
+	)
 }
 
 // sigHashExtFlag represents the sig hash extension flag as defined in BIP 341.
