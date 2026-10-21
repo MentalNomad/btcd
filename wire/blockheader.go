@@ -37,6 +37,9 @@ type BlockHeader struct {
 
 	// Nonce used to generate the block.
 	Nonce uint32
+
+	// BTG is non-nil only for an explicitly decoded BTG extended header.
+	BTG *BTGHeaderData
 }
 
 // blockHeaderLen is a constant that represents the number of bytes for a block
@@ -45,6 +48,17 @@ const blockHeaderLen = 80
 
 // BlockHash computes the block identifier hash for the given block header.
 func (h *BlockHeader) BlockHash() chainhash.Hash {
+	if h.BTG != nil && h.BTG.Height < h.BTG.ActivationHeight {
+		legacy := *h
+		legacy.Nonce = littleEndian.Uint32(h.BTG.Nonce[:4])
+		legacy.BTG = nil
+		return legacy.BlockHash()
+	}
+	if h.BTG != nil {
+		return chainhash.DoubleHashRaw(func(w io.Writer) error {
+			return writeBTGBlockHeaderFields(w, h)
+		})
+	}
 	return chainhash.DoubleHashRaw(func(w io.Writer) error {
 		return writeBlockHeader(w, 0, h)
 	})
@@ -127,6 +141,7 @@ func readBlockHeader(r io.Reader, pver uint32, bh *BlockHeader) error {
 // NOTE: b MUST either be nil or at least an 8-byte slice.
 func readBlockHeaderBuf(r io.Reader, pver uint32, bh *BlockHeader,
 	buf []byte) error {
+	bh.BTG = nil
 
 	if _, err := io.ReadFull(r, buf[:4]); err != nil {
 		return err
@@ -182,6 +197,9 @@ func writeBlockHeader(w io.Writer, pver uint32, bh *BlockHeader) error {
 // NOTE: b MUST either be nil or at least an 8-byte slice.
 func writeBlockHeaderBuf(w io.Writer, pver uint32, bh *BlockHeader,
 	buf []byte) error {
+	if bh.BTG != nil {
+		return writeBTGBlockHeader(w, bh)
+	}
 
 	littleEndian.PutUint32(buf[:4], uint32(bh.Version))
 	if _, err := w.Write(buf[:4]); err != nil {

@@ -51,6 +51,7 @@ func (msg *MsgBlock) Copy() *MsgBlock {
 		Header:       msg.Header,
 		Transactions: make([]*MsgTx, len(msg.Transactions)),
 	}
+	block.Header.BTG = copyBTGHeaderData(msg.Header.BTG)
 
 	for i, tx := range msg.Transactions {
 		block.Transactions[i] = tx.Copy()
@@ -257,7 +258,7 @@ func (msg *MsgBlock) SerializeNoWitness(w io.Writer) error {
 func (msg *MsgBlock) SerializeSize() int {
 	// Block header bytes + Serialized varint size for the number of
 	// transactions.
-	n := blockHeaderLen + VarIntSerializeSize(uint64(len(msg.Transactions)))
+	n := msg.Header.SerializeSize() + VarIntSerializeSize(uint64(len(msg.Transactions)))
 
 	for _, tx := range msg.Transactions {
 		n += tx.SerializeSize()
@@ -271,7 +272,7 @@ func (msg *MsgBlock) SerializeSize() int {
 func (msg *MsgBlock) SerializeSizeStripped() int {
 	// Block header bytes + Serialized varint size for the number of
 	// transactions.
-	n := blockHeaderLen + VarIntSerializeSize(uint64(len(msg.Transactions)))
+	n := msg.Header.SerializeSize() + VarIntSerializeSize(uint64(len(msg.Transactions)))
 
 	for _, tx := range msg.Transactions {
 		n += tx.SerializeSizeStripped()
@@ -312,8 +313,10 @@ func (msg *MsgBlock) TxHashes() ([]chainhash.Hash, error) {
 // NewMsgBlock returns a new bitcoin block message that conforms to the
 // Message interface.  See MsgBlock for details.
 func NewMsgBlock(blockHeader *BlockHeader) *MsgBlock {
+	header := *blockHeader
+	header.BTG = copyBTGHeaderData(blockHeader.BTG)
 	return &MsgBlock{
-		Header:       *blockHeader,
+		Header:       header,
 		Transactions: make([]*MsgTx, 0, defaultTransactionAlloc),
 	}
 }
