@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 
 	"github.com/btcsuite/btcd/btcjson"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
@@ -119,6 +120,9 @@ func (r FutureGetBlockResult) Receive() (*wire.MsgBlock, error) {
 	}
 
 	// Decode the serialized block hex to raw bytes.
+	if _, btg := r.client.btgActivationHeight(); btg && len(blockHex) > 2*wire.MaxBlockPayload {
+		return nil, fmt.Errorf("oversized BTG raw block response")
+	}
 	serializedBlock, err := hex.DecodeString(blockHex)
 	if err != nil {
 		return nil, err
@@ -126,7 +130,15 @@ func (r FutureGetBlockResult) Receive() (*wire.MsgBlock, error) {
 
 	// Deserialize the block and return it.
 	var msgBlock wire.MsgBlock
-	err = msgBlock.Deserialize(bytes.NewReader(serializedBlock))
+	reader := bytes.NewReader(serializedBlock)
+	if height, btg := r.client.btgActivationHeight(); btg {
+		err = msgBlock.DeserializeBTG(reader, height)
+		if err == nil && (reader.Len() != 0 || msgBlock.BlockHash().String() != r.hash) {
+			err = fmt.Errorf("BTG raw block does not match requested hash/encoding")
+		}
+	} else {
+		err = msgBlock.Deserialize(reader)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -177,6 +189,10 @@ func (r FutureGetBlockVerboseResult) Receive() (*btcjson.GetBlockVerboseResult, 
 	}
 
 	// Unmarshal the raw result into a BlockResult.
+	res, err = r.client.normalizeBTGVerbose(res)
+	if err != nil {
+		return nil, err
+	}
 	var blockResult btcjson.GetBlockVerboseResult
 	err = json.Unmarshal(res, &blockResult)
 	if err != nil {
@@ -230,6 +246,10 @@ func (r FutureGetBlockVerboseTxResult) Receive() (*btcjson.GetBlockVerboseTxResu
 		return nil, err
 	}
 
+	res, err = r.client.normalizeBTGVerbose(res)
+	if err != nil {
+		return nil, err
+	}
 	var blockResult btcjson.GetBlockVerboseTxResult
 	err = json.Unmarshal(res, &blockResult)
 	if err != nil {
@@ -585,12 +605,16 @@ func (c *Client) GetBlockHash(blockHeight int64) (*chainhash.Hash, error) {
 
 // FutureGetBlockHeaderResult is a future promise to deliver the result of a
 // GetBlockHeaderAsync RPC invocation (or an applicable error).
-type FutureGetBlockHeaderResult chan *Response
+type FutureGetBlockHeaderResult struct {
+	client   *Client
+	hash     string
+	Response chan *Response
+}
 
 // Receive waits for the Response promised by the future and returns the
 // blockheader requested from the server given its hash.
 func (r FutureGetBlockHeaderResult) Receive() (*wire.BlockHeader, error) {
-	res, err := ReceiveFuture(r)
+	res, err := ReceiveFuture(r.Response)
 	if err != nil {
 		return nil, err
 	}
@@ -602,6 +626,11 @@ func (r FutureGetBlockHeaderResult) Receive() (*wire.BlockHeader, error) {
 		return nil, err
 	}
 
+	if _, btg := r.client.btgActivationHeight(); btg &&
+		len(bhHex) > 2*(140+3+wire.MaxBTGSolutionSize) {
+
+		return nil, fmt.Errorf("oversized BTG raw header response")
+	}
 	serializedBH, err := hex.DecodeString(bhHex)
 	if err != nil {
 		return nil, err
@@ -609,7 +638,15 @@ func (r FutureGetBlockHeaderResult) Receive() (*wire.BlockHeader, error) {
 
 	// Deserialize the blockheader and return it.
 	var bh wire.BlockHeader
-	err = bh.Deserialize(bytes.NewReader(serializedBH))
+	reader := bytes.NewReader(serializedBH)
+	if height, btg := r.client.btgActivationHeight(); btg {
+		err = bh.DeserializeBTG(reader, height)
+		if err == nil && (reader.Len() != 0 || bh.BlockHash().String() != r.hash) {
+			err = fmt.Errorf("BTG raw header does not match requested hash/encoding")
+		}
+	} else {
+		err = bh.Deserialize(reader)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -629,7 +666,7 @@ func (c *Client) GetBlockHeaderAsync(blockHash *chainhash.Hash) FutureGetBlockHe
 	}
 
 	cmd := btcjson.NewGetBlockHeaderCmd(hash, btcjson.Bool(false))
-	return c.SendCmd(cmd)
+	return FutureGetBlockHeaderResult{client: c, hash: hash, Response: c.SendCmd(cmd)}
 }
 
 // GetBlockHeader returns the blockheader from the server given its hash.
@@ -642,18 +679,25 @@ func (c *Client) GetBlockHeader(blockHash *chainhash.Hash) (*wire.BlockHeader, e
 
 // FutureGetBlockHeaderVerboseResult is a future promise to deliver the result of a
 // GetBlockAsync RPC invocation (or an applicable error).
-type FutureGetBlockHeaderVerboseResult chan *Response
+type FutureGetBlockHeaderVerboseResult struct {
+	client   *Client
+	Response chan *Response
+}
 
 // Receive waits for the Response promised by the future and returns the
 // data structure of the blockheader requested from the server given its hash.
 func (r FutureGetBlockHeaderVerboseResult) Receive() (*btcjson.GetBlockHeaderVerboseResult, error) {
-	res, err := ReceiveFuture(r)
+	res, err := ReceiveFuture(r.Response)
 	if err != nil {
 		return nil, err
 	}
 
 	// Unmarshal result as a string.
 	var bh btcjson.GetBlockHeaderVerboseResult
+	res, err = r.client.normalizeBTGVerbose(res)
+	if err != nil {
+		return nil, err
+	}
 	err = json.Unmarshal(res, &bh)
 	if err != nil {
 		return nil, err
@@ -674,7 +718,7 @@ func (c *Client) GetBlockHeaderVerboseAsync(blockHash *chainhash.Hash) FutureGet
 	}
 
 	cmd := btcjson.NewGetBlockHeaderCmd(hash, btcjson.Bool(true))
-	return c.SendCmd(cmd)
+	return FutureGetBlockHeaderVerboseResult{client: c, Response: c.SendCmd(cmd)}
 }
 
 // GetBlockHeaderVerbose returns a data structure with information about the

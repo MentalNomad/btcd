@@ -1204,6 +1204,11 @@ func (c *Client) WaitForShutdown() {
 // ConnConfig describes the connection configuration parameters for the client.
 // This
 type ConnConfig struct {
+	// BTGActivationHeight explicitly enables Core BTG header/RPC decoding.
+	// Nil retains all Bitcoin semantics. The pointed value is immutable for
+	// the lifetime of the client; never infer it from a shared genesis hash.
+	BTGActivationHeight *uint32
+
 	// Host is the IP address and port of the RPC server you want to connect
 	// to.
 	Host string
