@@ -57,7 +57,7 @@ which are both under active development.
 
 ## Requirements
 
-[Go](http://golang.org) 1.22 or newer.
+The `btg-service` modules require Go 1.26 or newer. CI uses Go 1.27.5.
 
 ## Installation
 
