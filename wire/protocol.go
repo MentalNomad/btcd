@@ -179,6 +179,11 @@ const (
 	// MainNet represents the main bitcoin network.
 	MainNet BitcoinNet = 0xd9b4bef9
 
+	// BTGMainNet represents Bitcoin Gold's main network message magic. The
+	// corresponding parameters are wallet/address metadata only; this package
+	// does not implement BTG full-node consensus.
+	BTGMainNet BitcoinNet = 0x446d47e1
+
 	// TestNet represents the regression test network.
 	TestNet BitcoinNet = 0xdab5bffa
 
@@ -199,12 +204,13 @@ const (
 // bnStrings is a map of bitcoin networks back to their constant names for
 // pretty printing.
 var bnStrings = map[BitcoinNet]string{
-	MainNet:  "MainNet",
-	TestNet:  "TestNet",
-	TestNet3: "TestNet3",
-	TestNet4: "TestNet4",
-	SigNet:   "SigNet",
-	SimNet:   "SimNet",
+	MainNet:    "MainNet",
+	BTGMainNet: "BTGMainNet",
+	TestNet:    "TestNet",
+	TestNet3:   "TestNet3",
+	TestNet4:   "TestNet4",
+	SigNet:     "SigNet",
+	SimNet:     "SimNet",
 }
 
 // String returns the BitcoinNet in human-readable form.

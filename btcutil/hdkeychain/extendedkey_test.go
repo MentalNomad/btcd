@@ -272,6 +272,53 @@ tests:
 	}
 }
 
+func TestDeriveRejectsInvalidFinalChild(t *testing.T) {
+	// Force Il = N-1 so adding it to private key 1 yields zero, or so the
+	// corresponding public point cancels the parent point to infinity.
+	ilBytes, err := hex.DecodeString(
+		"fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentKey := make([]byte, 32)
+	parentKey[len(parentKey)-1] = 1
+	chainCode := bytes.Repeat([]byte{0x42}, 32)
+	key := NewExtendedKey(chaincfg.MainNetParams.HDPrivateKeyID[:], parentKey,
+		chainCode, make([]byte, 4), 0, 0, true)
+	publicKey, err := key.Neuter()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	forcedHMAC := func(_, _ []byte) []byte {
+		return append(append([]byte(nil), ilBytes...), bytes.Repeat([]byte{0x24}, 32)...)
+	}
+
+	for _, derive := range []struct {
+		name string
+		fn   func(*ExtendedKey, uint32, func([]byte, []byte) []byte) (*ExtendedKey, error)
+	}{
+		{"standard", func(k *ExtendedKey, i uint32, hmacFn func([]byte, []byte) []byte) (*ExtendedKey, error) {
+			return k.derive(i, hmacFn)
+		}},
+		{"historical", func(k *ExtendedKey, i uint32, hmacFn func([]byte, []byte) []byte) (*ExtendedKey, error) {
+			return k.deriveNonStandard(i, hmacFn)
+		}},
+	} {
+		t.Run(derive.name+" private cancellation", func(t *testing.T) {
+			if _, err := derive.fn(key, 0, forcedHMAC); !errors.Is(err, ErrInvalidChild) {
+				t.Fatalf("expected ErrInvalidChild, got %v", err)
+			}
+		})
+		t.Run(derive.name+" public cancellation", func(t *testing.T) {
+			if _, err := derive.fn(publicKey, 0, forcedHMAC); !errors.Is(err, ErrInvalidChild) {
+				t.Fatalf("expected ErrInvalidChild, got %v", err)
+			}
+		})
+	}
+}
+
 // TestPrivateDerivation tests several vectors which derive private keys from
 // other private keys works as intended.
 func TestPrivateDerivation(t *testing.T) {

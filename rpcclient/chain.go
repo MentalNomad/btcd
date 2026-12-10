@@ -626,10 +626,12 @@ func (r FutureGetBlockHeaderResult) Receive() (*wire.BlockHeader, error) {
 		return nil, err
 	}
 
-	if _, btg := r.client.btgActivationHeight(); btg &&
-		len(bhHex) > 2*(140+3+wire.MaxBTGSolutionSize) {
-
+	height, btg := r.client.btgActivationHeight()
+	if btg && len(bhHex) > 2*(140+3+wire.MaxBTGSolutionSize) {
 		return nil, fmt.Errorf("oversized BTG raw header response")
+	}
+	if !btg && len(bhHex) != 2*wire.MaxBlockHeaderPayload {
+		return nil, fmt.Errorf("invalid Bitcoin raw header length")
 	}
 	serializedBH, err := hex.DecodeString(bhHex)
 	if err != nil {
@@ -639,7 +641,7 @@ func (r FutureGetBlockHeaderResult) Receive() (*wire.BlockHeader, error) {
 	// Deserialize the blockheader and return it.
 	var bh wire.BlockHeader
 	reader := bytes.NewReader(serializedBH)
-	if height, btg := r.client.btgActivationHeight(); btg {
+	if btg {
 		err = bh.DeserializeBTG(reader, height)
 		if err == nil && (reader.Len() != 0 || bh.BlockHash().String() != r.hash) {
 			err = fmt.Errorf("BTG raw header does not match requested hash/encoding")

@@ -416,6 +416,10 @@ const (
 	// non-segwit script.
 	ErrCodeSeparator
 
+	// ErrInvalidSigHashSingleIndex is returned when signing a SigHashSingle
+	// input that has no corresponding transaction output.
+	ErrInvalidSigHashSingleIndex
+
 	// numErrorCodes is the maximum error code number used in tests.  This
 	// entry MUST be the last entry in the enum.
 	numErrorCodes
@@ -504,6 +508,7 @@ var errorCodeStrings = map[ErrorCode]string{
 	ErrTaprootMaxSigOps:                    "ErrTaprootMaxSigOps",
 	ErrNonConstScriptCode:                  "ErrNonConstScriptCode",
 	ErrCodeSeparator:                       "ErrCodeSeparator",
+	ErrInvalidSigHashSingleIndex:           "ErrInvalidSigHashSingleIndex",
 }
 
 // String returns the ErrorCode as a human-readable name.

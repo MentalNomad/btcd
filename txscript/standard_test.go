@@ -580,10 +580,24 @@ func TestCalcScriptInfo(t *testing.T) {
 
 		if *si != test.scriptInfo {
 			t.Errorf("%s: scriptinfo doesn't match expected. "+
-				"got: %q expected %q", test.name, *si,
+				"got: %+v expected %+v", test.name, *si,
 				test.scriptInfo)
 			continue
 		}
+	}
+}
+
+func TestCalcScriptInfoEmptyP2WSHWitness(t *testing.T) {
+	t.Parallel()
+
+	pkScript := mustParseShortForm(
+		"0 DATA_32 0x00000000000000000000000000000000" +
+			"00000000000000000000000000000000",
+	)
+	_, err := CalcScriptInfo(nil, pkScript, nil, false, true)
+	if !IsErrorCode(err, ErrWitnessProgramEmpty) {
+		t.Fatalf("unexpected error -- got %v, want %v", err,
+			ErrWitnessProgramEmpty)
 	}
 }
 

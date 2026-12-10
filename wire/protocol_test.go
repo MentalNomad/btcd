@@ -47,6 +47,7 @@ func TestBitcoinNetStringer(t *testing.T) {
 		want string
 	}{
 		{MainNet, "MainNet"},
+		{BTGMainNet, "BTGMainNet"},
 		{TestNet, "TestNet"},
 		{TestNet3, "TestNet3"},
 		{TestNet4, "TestNet4"},

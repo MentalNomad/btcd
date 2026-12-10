@@ -8,6 +8,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/wire"
 )
 
 func TestBTGRegtestWalletIdentity(t *testing.T) {
@@ -78,5 +79,64 @@ func TestBTGRegtestWalletIdentity(t *testing.T) {
 	}
 	if !bytes.Equal(btgPub.SerializeCompressed(), btcPub.SerializeCompressed()) {
 		t.Fatal("regtest derivation changed")
+	}
+}
+
+func TestBTGMainnetWalletIdentity(t *testing.T) {
+	btg := &chaincfg.BTGMainNetParams
+	bitcoin := &chaincfg.MainNetParams
+	if btg.Name != "btg-mainnet" || btg.Net != wire.BTGMainNet ||
+		btg.DefaultPort != "8338" || btg.BTGActivationHeight == nil ||
+		*btg.BTGActivationHeight != 491407 {
+		t.Fatal("BTG mainnet identity or Core activation height changed")
+	}
+	if btg.Bech32HRPSegwit != "btg" || btg.PubKeyHashAddrID != 38 ||
+		btg.ScriptHashAddrID != 23 || btg.PrivateKeyID != bitcoin.PrivateKeyID ||
+		btg.HDPublicKeyID != bitcoin.HDPublicKeyID || btg.HDPrivateKeyID != bitcoin.HDPrivateKeyID ||
+		btg.HDCoinType != 156 {
+		t.Fatal("BTG mainnet address or key versions differ from Core")
+	}
+	if btg.GenesisHash != bitcoin.GenesisHash {
+		t.Fatal("BTG Core mainnet genesis identity changed")
+	}
+	if len(btg.DNSSeeds) != 0 || len(btg.Checkpoints) != 0 {
+		t.Fatal("Core-backed BTG params enabled inherited Bitcoin peer discovery or checkpoints")
+	}
+
+	pkh, err := btcutil.NewAddressPubKeyHash(bytes.Repeat([]byte{1}, 20), btg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, err := btcutil.NewAddressScriptHashFromHash(bytes.Repeat([]byte{2}, 20), btg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wpkh, err := btcutil.NewAddressWitnessPubKeyHash(bytes.Repeat([]byte{3}, 20), btg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses := []struct {
+		address btcutil.Address
+		prefix  string
+	}{
+		{address: pkh, prefix: "G"},
+		{address: sh, prefix: "A"},
+		{address: wpkh, prefix: "btg1q"},
+	}
+	for _, tc := range addresses {
+		encoded := tc.address.EncodeAddress()
+		if !strings.HasPrefix(encoded, tc.prefix) || !tc.address.IsForNet(btg) || tc.address.IsForNet(bitcoin) {
+			t.Fatalf("BTG address %q has incorrect network identity", encoded)
+		}
+		decoded, err := btcutil.DecodeAddress(encoded, btg)
+		if err != nil || !decoded.IsForNet(btg) {
+			t.Fatalf("BTG address %q did not decode with BTG params: %v", encoded, err)
+		}
+	}
+
+	// Creating BTG params must not mutate Bitcoin's registered defaults.
+	if bitcoin.Name != "mainnet" || bitcoin.Net == btg.Net ||
+		bitcoin.Bech32HRPSegwit != "bc" || bitcoin.PubKeyHashAddrID != 0 {
+		t.Fatal("BTG mainnet params changed Bitcoin defaults")
 	}
 }

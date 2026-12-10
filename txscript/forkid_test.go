@@ -434,6 +434,42 @@ func TestBTGForkIDRequiresExplicitSigningAndRejectsLegacyVM(t *testing.T) {
 	}
 }
 
+func TestSigHashSingleSigningRequiresMatchingOutput(t *testing.T) {
+	tx := &wire.MsgTx{
+		Version: 2,
+		TxIn: []*wire.TxIn{{
+			PreviousOutPoint: wire.OutPoint{Index: 1},
+			Sequence:         wire.MaxTxInSequenceNum,
+		}},
+	}
+	key, _ := btcec.PrivKeyFromBytes([]byte{1})
+	prevFetcher := NewCannedPrevOutputFetcher([]byte{OP_TRUE}, 1)
+	hashes := NewTxSigHashes(tx, prevFetcher)
+	const hashType = SigHashSingle | SigHashForkID
+
+	// The consensus digest remains available for verification of historical
+	// signatures. Only new signing rejects this uncommitted-output case.
+	digest, err := CalcWitnessSigHashForkID([]byte{OP_TRUE}, hashes,
+		hashType, tx, 0, 1)
+	if err != nil || len(digest) != 32 {
+		t.Fatalf("ForkID consensus digest changed: digest length %d, error %v",
+			len(digest), err)
+	}
+
+	if _, err := RawTxInWitnessSignatureForkID(tx, hashes, 0, 1,
+		[]byte{OP_TRUE}, hashType, key); !IsErrorCode(err, ErrInvalidSigHashSingleIndex) {
+		t.Fatalf("ForkID signer error = %v, want ErrInvalidSigHashSingleIndex", err)
+	}
+	if _, err := RawTxInWitnessSignature(tx, hashes, 0, 1,
+		[]byte{OP_TRUE}, SigHashSingle, key); !IsErrorCode(err, ErrInvalidSigHashSingleIndex) {
+		t.Fatalf("SegWit signer error = %v, want ErrInvalidSigHashSingleIndex", err)
+	}
+	if _, err := RawTxInSignature(tx, 0, []byte{OP_TRUE},
+		SigHashSingle, key); !IsErrorCode(err, ErrInvalidSigHashSingleIndex) {
+		t.Fatalf("legacy signer error = %v, want ErrInvalidSigHashSingleIndex", err)
+	}
+}
+
 func TestBTGForkIDScriptCodeMutationChangesDigest(t *testing.T) {
 	vector := loadForkIDFixtures(t)["btg_all"]
 	witnessProgram, scriptCode := forkIDTestPkScripts(t)

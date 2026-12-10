@@ -16,6 +16,17 @@ import (
 	"github.com/btcsuite/btcd/wire"
 )
 
+// checkSigHashSingle returns an error when the selected input has no matching
+// output. The corresponding digest behavior is consensus-defined, so callers
+// should continue to use the sighash functions for verification unchanged.
+func checkSigHashSingle(tx *wire.MsgTx, idx int, hashType SigHashType) error {
+	if hashType&sigHashMask != SigHashSingle || idx < len(tx.TxOut) {
+		return nil
+	}
+	return scriptError(ErrInvalidSigHashSingleIndex,
+		"SIGHASH_SINGLE input has no corresponding output")
+}
+
 // RawTxInWitnessSignature returns the serialized ECDA signature for the input
 // idx of the given transaction, with the hashType appended to it. This
 // function is identical to RawTxInSignature, however the signature generated
@@ -23,6 +34,9 @@ import (
 func RawTxInWitnessSignature(tx *wire.MsgTx, sigHashes *TxSigHashes, idx int,
 	amt int64, subScript []byte, hashType SigHashType,
 	key *btcec.PrivateKey) ([]byte, error) {
+	if err := checkSigHashSingle(tx, idx, hashType); err != nil {
+		return nil, err
+	}
 
 	hash, err := calcWitnessSignatureHashRaw(subScript, sigHashes, hashType, tx,
 		idx, amt)
@@ -40,6 +54,9 @@ func RawTxInWitnessSignature(tx *wire.MsgTx, sigHashes *TxSigHashes, idx int,
 func RawTxInWitnessSignatureForkID(tx *wire.MsgTx,
 	sigHashes *TxSigHashes, idx int, amt int64, subScript []byte,
 	hashType SigHashType, key *btcec.PrivateKey) ([]byte, error) {
+	if err := checkSigHashSingle(tx, idx, hashType); err != nil {
+		return nil, err
+	}
 	hash, err := calcWitnessSignatureHashRawForkID(
 		subScript, sigHashes, hashType, tx, idx, amt,
 	)
@@ -215,6 +232,9 @@ func RawTxInTapscriptSignature(tx *wire.MsgTx, sigHashes *TxSigHashes, idx int,
 // the given transaction, with hashType appended to it.
 func RawTxInSignature(tx *wire.MsgTx, idx int, subScript []byte,
 	hashType SigHashType, key *btcec.PrivateKey) ([]byte, error) {
+	if err := checkSigHashSingle(tx, idx, hashType); err != nil {
+		return nil, err
+	}
 	hash, err := CalcSignatureHash(subScript, hashType, tx, idx)
 	if err != nil {
 		return nil, err

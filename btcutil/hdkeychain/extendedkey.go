@@ -70,10 +70,9 @@ var (
 	ErrNotPrivExtKey = errors.New("unable to create private keys from a " +
 		"public extended key")
 
-	// ErrInvalidChild describes an error in which the child at a specific
-	// index is invalid due to the derived key falling outside of the valid
-	// range for secp256k1 private keys.  This error indicates the caller
-	// should simply ignore the invalid child extended key at this index and
+	// ErrInvalidChild describes an unusable child derivation, including an
+	// out-of-range intermediate scalar, a zero final private scalar, or a
+	// final public point at infinity. The caller should skip this child and
 	// increment to the next index.
 	ErrInvalidChild = errors.New("the extended key at this index is invalid")
 
@@ -101,6 +100,13 @@ var (
 // masterKey is the master key used along with a random seed used to generate
 // the master node in the hierarchical tree.
 var masterKey = []byte("Bitcoin seed")
+
+// hmacSHA512 computes the HMAC used for child derivation.
+func hmacSHA512(chainCode, data []byte) []byte {
+	hmac512 := hmac.New(sha512.New, chainCode)
+	_, _ = hmac512.Write(data)
+	return hmac512.Sum(nil)
+}
 
 // ExtendedKey houses all the information needed to support a hierarchical
 // deterministic extended key.  See the package overview documentation for
@@ -226,6 +232,15 @@ func (k *ExtendedKey) ChainCode() []byte {
 // returned if this should occur, and the caller is expected to ignore the
 // invalid child and simply increment to the next index.
 func (k *ExtendedKey) Derive(i uint32) (*ExtendedKey, error) {
+	return k.derive(i, hmacSHA512)
+}
+
+// derive derives a child using the provided HMAC function. The parameterized
+// boundary allows tests to exercise invalid results without mutable package
+// state.
+func (k *ExtendedKey) derive(i uint32,
+	deriveHMAC func(chainCode, data []byte) []byte) (*ExtendedKey, error) {
+
 	// Prevent derivation of children beyond the max allowed depth.
 	if k.depth == maxUint8 {
 		return nil, ErrDeriveBeyondMaxDepth
@@ -275,9 +290,7 @@ func (k *ExtendedKey) Derive(i uint32) (*ExtendedKey, error) {
 	// Take the HMAC-SHA512 of the current key's chain code and the derived
 	// data:
 	//   I = HMAC-SHA512(Key = chainCode, Data = data)
-	hmac512 := hmac.New(sha512.New, k.chainCode)
-	_, _ = hmac512.Write(data)
-	ilr := hmac512.Sum(nil)
+	ilr := deriveHMAC(k.chainCode, data)
 
 	// Split "I" into two 32-byte sequences Il and Ir where:
 	//   Il = intermediate key used to derive the child
@@ -317,7 +330,12 @@ func (k *ExtendedKey) Derive(i uint32) (*ExtendedKey, error) {
 			return nil, ErrInvalidChild
 		}
 
-		childKeyBytes := ilNum.Add(&keyNum).Bytes()
+		// The sum of two valid scalars can be zero modulo the curve order,
+		// which does not represent a usable child private key.
+		if ilNum.Add(&keyNum).IsZero() {
+			return nil, ErrInvalidChild
+		}
+		childKeyBytes := ilNum.Bytes()
 		childKey = childKeyBytes[:]
 
 		// Strip leading zeroes from childKey, to match the expectation
@@ -363,6 +381,11 @@ func (k *ExtendedKey) Derive(i uint32) (*ExtendedKey, error) {
 		// childKey = serP(point(parse256(Il)) + parentKey)
 		var childKeyPubJ btcec.JacobianPoint
 		btcec.AddNonConst(&ilJ, &pubKeyJ, &childKeyPubJ)
+		if (childKeyPubJ.X.IsZero() && childKeyPubJ.Y.IsZero()) ||
+			childKeyPubJ.Z.IsZero() {
+
+			return nil, ErrInvalidChild
+		}
 
 		// Convert the new child public key back to affine coordinates
 		// so we can serialize it in compressed format.
@@ -391,6 +414,14 @@ func (k *ExtendedKey) IsAffectedByIssue172() bool {
 // 1-of-256 hardened derivations will be wrong.  See note in the Derive method
 // and IsAffectedByIssue172.
 func (k *ExtendedKey) DeriveNonStandard(i uint32) (*ExtendedKey, error) {
+	return k.deriveNonStandard(i, hmacSHA512)
+}
+
+// deriveNonStandard derives a child using the historical derivation behavior
+// and provided HMAC function.
+func (k *ExtendedKey) deriveNonStandard(i uint32,
+	deriveHMAC func(chainCode, data []byte) []byte) (*ExtendedKey, error) {
+
 	if k.depth == maxUint8 {
 		return nil, ErrDeriveBeyondMaxDepth
 	}
@@ -409,9 +440,7 @@ func (k *ExtendedKey) DeriveNonStandard(i uint32) (*ExtendedKey, error) {
 	}
 	binary.BigEndian.PutUint32(data[keyLen:], i)
 
-	hmac512 := hmac.New(sha512.New, k.chainCode)
-	_, _ = hmac512.Write(data)
-	ilr := hmac512.Sum(nil)
+	ilr := deriveHMAC(k.chainCode, data)
 
 	il := ilr[:len(ilr)/2]
 	childChainCode := ilr[len(ilr)/2:]
@@ -427,6 +456,9 @@ func (k *ExtendedKey) DeriveNonStandard(i uint32) (*ExtendedKey, error) {
 		keyNum := new(big.Int).SetBytes(k.key)
 		ilNum.Add(ilNum, keyNum)
 		ilNum.Mod(ilNum, btcec.S256().N)
+		if ilNum.Sign() == 0 {
+			return nil, ErrInvalidChild
+		}
 		childKey = ilNum.Bytes()
 		isPrivate = true
 	} else {
@@ -453,6 +485,11 @@ func (k *ExtendedKey) DeriveNonStandard(i uint32) (*ExtendedKey, error) {
 
 		var childKeyPubJ btcec.JacobianPoint
 		btcec.AddNonConst(&ilJ, &pubKeyJ, &childKeyPubJ)
+		if (childKeyPubJ.X.IsZero() && childKeyPubJ.Y.IsZero()) ||
+			childKeyPubJ.Z.IsZero() {
+
+			return nil, ErrInvalidChild
+		}
 
 		childKeyPubJ.ToAffine()
 		childKeyPub := btcec.NewPublicKey(
