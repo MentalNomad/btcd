@@ -434,6 +434,26 @@ func TestBTGForkIDRequiresExplicitSigningAndRejectsLegacyVM(t *testing.T) {
 	}
 }
 
+func TestBTGForkIDSigningArguments(t *testing.T) {
+	tx := wire.NewMsgTx(2)
+	tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))
+	tx.AddTxOut(wire.NewTxOut(1, []byte{OP_TRUE}))
+	key, _ := btcec.PrivKeyFromBytes([]byte{1})
+	script := []byte{OP_TRUE}
+	cache := NewTxSigHashes(tx, NewCannedPrevOutputFetcher(script, 2))
+	const valid = SigHashAll | SigHashForkID
+	for _, idx := range []int{-1, len(tx.TxIn)} {
+		if _, err := RawTxInWitnessSignatureForkID(tx, cache, idx, 2,
+			script, valid, key); err == nil {
+			t.Fatalf("accepted input index %d", idx)
+		}
+	}
+	if _, err := RawTxInWitnessSignatureForkID(tx, cache, 0, 2,
+		script, valid|0x100, key); !IsErrorCode(err, ErrInvalidSigHashType) {
+		t.Fatalf("unencodable ForkID hash type: %v", err)
+	}
+}
+
 func TestSigHashSingleSigningRequiresMatchingOutput(t *testing.T) {
 	tx := &wire.MsgTx{
 		Version: 2,

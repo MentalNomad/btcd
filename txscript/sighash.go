@@ -212,9 +212,9 @@ func calcWitnessSignatureHashRaw(subScript []byte, sigHashes *TxSigHashes,
 func calcWitnessSignatureHashRawForkID(subScript []byte,
 	sigHashes *TxSigHashes, hashType SigHashType, tx *wire.MsgTx,
 	idx int, amt int64) ([]byte, error) {
-	if hashType&SigHashForkID == 0 {
+	if hashType&SigHashForkID == 0 || hashType > 0xff {
 		return nil, scriptError(ErrInvalidSigHashType,
-			"BTG ForkID digest requires the ForkID hash-type bit")
+			"BTG ForkID digest requires a one-byte hash type with the ForkID bit")
 	}
 
 	return calcWitnessSignatureHashRawWithForkID(
@@ -230,7 +230,7 @@ func calcWitnessSignatureHashRawWithForkID(subScript []byte,
 	// is valid.
 	//
 	// TODO(roasbeef): check needs to be lifted elsewhere?
-	if idx > len(tx.TxIn)-1 {
+	if idx < 0 || idx >= len(tx.TxIn) {
 		return nil, fmt.Errorf("idx %d but %d txins", idx, len(tx.TxIn))
 	}
 

@@ -17,6 +17,67 @@ import (
 	"github.com/davecgh/go-spew/spew"
 )
 
+// TestBlockTransactionOffsets checks cached hashes and byte ranges after
+// looking up a single transaction before wrapping the rest of the block.
+func TestBlockTransactionOffsets(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		btg  *wire.BTGHeaderData
+	}{
+		{"bitcoin", nil},
+		{"btg-prefork", &wire.BTGHeaderData{Height: 1, ActivationHeight: 2000}},
+		{"btg-postfork", &wire.BTGHeaderData{
+			Height: 2001, ActivationHeight: 2000,
+			Solution: bytes.Repeat([]byte{0xab}, 253),
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			msg := &wire.MsgBlock{Header: wire.BlockHeader{BTG: test.btg}}
+			for i := uint32(0); i < 3; i++ {
+				tx := wire.NewMsgTx(2)
+				tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{Index: i}, nil, nil))
+				if i != 0 {
+					tx.TxIn[0].Witness = wire.TxWitness{{byte(i)}}
+				}
+				tx.AddTxOut(wire.NewTxOut(int64(i+1), []byte{0x51}))
+				msg.Transactions = append(msg.Transactions, tx)
+			}
+
+			b := btcutil.NewBlock(msg)
+			raw, err := b.Bytes()
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, err := b.Tx(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wrapped := b.Transactions()
+			if first != wrapped[0] {
+				t.Fatal("discarded previously wrapped transaction")
+			}
+			locs, err := b.TxLoc()
+			if err != nil || len(locs) != len(wrapped) {
+				t.Fatalf("locations: %v, error: %v", locs, err)
+			}
+			for i, tx := range msg.Transactions {
+				if *wrapped[i].Hash() != tx.TxHash() ||
+					*wrapped[i].WitnessHash() != tx.WitnessHash() {
+					t.Fatalf("transaction %d has an incorrect cached hash", i)
+				}
+				var expected bytes.Buffer
+				if err := tx.Serialize(&expected); err != nil {
+					t.Fatal(err)
+				}
+				loc := locs[i]
+				if !bytes.Equal(raw[loc.TxStart:loc.TxStart+loc.TxLen], expected.Bytes()) {
+					t.Fatalf("transaction %d has an incorrect byte range", i)
+				}
+			}
+		})
+	}
+}
+
 // TestBlock tests the API for Block.
 func TestBlock(t *testing.T) {
 	b := btcutil.NewBlock(&Block100000)
