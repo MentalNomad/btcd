@@ -1,6 +1,6 @@
 # Bitcoin Gold chain libraries for Go
 
-The `btg-service` branch packages the BTG Lightning chain changes for Go
+This fork packages the BTG Lightning chain changes for Go
 services backed by Bitcoin Gold Core 0.21.3. It provides BTG address parameters,
 extended block and header decoding, and witness-v0 signing with BTG ForkID 79.
 Use `chaincfg.BTGMainNetParams` or `chaincfg.BTGRegressionNetParams` explicitly.
@@ -9,8 +9,32 @@ BTG Core supplies chain selection and consensus validation.
 
 Keep the `github.com/btcsuite/btcd` package imports in application code.
 Use Go module replacements to select the MentalNomad root and btcutil modules.
-The companion wallet example pins both forks and shows how to follow a deposit
-through a reorganization and sign a withdrawal. [Service module and version pins](https://github.com/MentalNomad/btcwallet/tree/btg-service/examples/btgservice)
+The companion wallet example pins the published forks and shows how to
+follow a deposit through a reorganization and sign a withdrawal.
+[Service module and published pins](https://github.com/MentalNomad/btcwallet/tree/6fc20f6dab2371848f76e16f521094f633f093a3/examples/btgservice)
+
+## Build and test the BTG libraries
+
+Run these commands from this checkout with Go 1.26 or later. The nested
+btcutil module has its own test suite.
+
+```sh
+export GOWORK=off
+go build ./chaincfg ./wire ./txscript ./rpcclient
+go test -count=1 ./chaincfg ./wire ./txscript ./rpcclient
+go test -C btcutil -count=1 ./...
+```
+
+Pass the selected parameters' `BTGActivationHeight` to
+`rpcclient.ConnConfig`. For raw Core blocks, call
+`msg.DeserializeBTG(reader, *params.BTGActivationHeight)` before wrapping
+the decoded message with `btcutil.NewBlock(&msg)`. A BTG header uses its
+extended encoding on both sides of activation. The cache and transaction
+locations account for that size.
+
+These tests cover serialization, signing and wallet parameters. The
+companion Core test checks identity at isolated mainnet genesis and exercises
+deposits and withdrawals on regtest. Core performs consensus validation.
 
 This branch descends from the Lightning adapter at `3fc01650` on btcd
 `1c55c7c1`. Upstream v0.27.0 moved the wire, script and chain configuration
@@ -19,6 +43,10 @@ types used by the wallet. Backports include the BIP32 invalid-child check,
 empty P2WSH witness handling, and rejection of signing requests that specify
 `SIGHASH_SINGLE` without a corresponding output, including ForkID requests.
 [Upstream release](https://github.com/btcsuite/btcd/releases/tag/v0.27.0) · [BIP32 change](https://github.com/btcsuite/btcd/commit/a812314040a70b206c181ff0c11cead89c407a76) · [Signing change](https://github.com/btcsuite/btcd/commit/99944777)
+
+This review also brings in WIF range validation and preserves the caller's
+transaction during mempool checks. Nearest-satoshi rounding follows the
+subsequent upstream correction. [WIF validation](https://github.com/btcsuite/btcd/commit/b23f560a) · [Mempool check](https://github.com/btcsuite/btcd/commit/81d3555d) · [Rounding](https://github.com/btcsuite/btcd/commit/602e9292c9775be14b3dbc75b988f27ec702a9c0)
 
 ## Upstream btcd
 
