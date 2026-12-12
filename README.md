@@ -48,6 +48,12 @@ This review also brings in WIF range validation and preserves the caller's
 transaction during mempool checks. Nearest-satoshi rounding follows the
 subsequent upstream correction. [WIF validation](https://github.com/btcsuite/btcd/commit/b23f560a) · [Mempool check](https://github.com/btcsuite/btcd/commit/81d3555d) · [Rounding](https://github.com/btcsuite/btcd/commit/602e9292c9775be14b3dbc75b988f27ec702a9c0)
 
+For services using Core polling, the HTTP client cancels in-flight requests
+on shutdown. Batch requests that remain queued or arrive after shutdown
+return `rpcclient.ErrClientShutdown`. The wallet can then finish a pending
+mempool poll without waiting indefinitely for a discarded response.
+[Upstream cancellation](https://github.com/btcsuite/btcd/commit/5b189f5f) · [Batch failure handling](https://github.com/btcsuite/btcd/commit/fac1a225)
+
 ## Upstream btcd
 
 [![Build Status](https://github.com/btcsuite/btcd/workflows/Build%20and%20Test/badge.svg)](https://github.com/btcsuite/btcd/actions)

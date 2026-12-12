@@ -1020,7 +1020,7 @@ func (c *Client) sendRequest(jReq *jsonRequest) {
 	if c.config.HTTPPostMode {
 		if c.batch {
 			if err := c.addRequest(jReq); err != nil {
-				log.Warn(err)
+				jReq.responseChan <- &Response{err: err}
 			}
 		} else {
 			c.sendPostRequest(jReq)
@@ -1195,6 +1195,14 @@ func (c *Client) Shutdown() {
 	// Ignore the shutdown request if the client is already in the process
 	// of shutting down or already shutdown.
 	if !c.doShutdown() {
+		return
+	}
+
+	// Batch calls live in batchList, not requestList. Resolve them before
+	// clearing the request map, even if a successful Send is still
+	// dispatching its individual responses.
+	if c.batch {
+		c.failBatchRequestsLocked(ErrClientShutdown)
 		return
 	}
 
@@ -1792,6 +1800,12 @@ func (c *Client) failBatchRequests(err error) {
 	c.requestLock.Lock()
 	defer c.requestLock.Unlock()
 
+	c.failBatchRequestsLocked(err)
+}
+
+// failBatchRequestsLocked requires requestLock. A concurrent Send cannot
+// remove a request and deliver its response while this lock is held.
+func (c *Client) failBatchRequestsLocked(err error) {
 	c.batchLock.Lock()
 	defer c.batchLock.Unlock()
 

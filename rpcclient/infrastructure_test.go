@@ -203,6 +203,36 @@ var sendPostShutdownScenarios = []sendPostShutdownScenario{
 	},
 }
 
+// TestBatchShutdown checks futures on both sides of the shutdown boundary.
+// No HTTP request is needed to settle a queued or rejected call.
+func TestBatchShutdown(t *testing.T) {
+	t.Parallel()
+
+	client, err := NewBatch(&ConnConfig{
+		Host:         "127.0.0.1:0",
+		HTTPPostMode: true,
+		DisableTLS:   true,
+	})
+	require.NoError(t, err)
+
+	first := client.GetRawMempoolAsync()
+	second := client.GetRawMempoolAsync()
+	client.Shutdown()
+	client.WaitForShutdown()
+
+	for _, pending := range []FutureGetRawMempoolResult{
+		first, second, client.GetRawMempoolAsync(),
+	} {
+		select {
+		case response := <-pending:
+			require.ErrorIs(t, response.err, ErrClientShutdown)
+		default:
+			t.Fatal("shutdown left a mempool request unresolved")
+		}
+	}
+	require.ErrorIs(t, client.Send(), ErrEmptyBatch)
+}
+
 // TestParseAddressString checks different variation of supported and
 // unsupported addresses.
 func TestParseAddressString(t *testing.T) {
