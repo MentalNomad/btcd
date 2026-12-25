@@ -154,8 +154,8 @@ func (b *Block) Transactions() []*Tx {
 		b.transactions = make([]*Tx, len(b.msgBlock.Transactions))
 	}
 
-	// Offset of each tx.  80 accounts for the block header size.
-	offset := 80 + wire.VarIntSerializeSize(
+	// Core encodes an extended BTG header even before activation.
+	offset := b.msgBlock.Header.SerializeSize() + wire.VarIntSerializeSize(
 		uint64(len(b.msgBlock.Transactions)),
 	)
 
@@ -163,24 +163,19 @@ func (b *Block) Transactions() []*Tx {
 	// already been done.
 	for i, tx := range b.transactions {
 		if tx == nil {
-			newTx := NewTx(b.msgBlock.Transactions[i])
-			newTx.SetIndex(i)
+			tx = NewTx(b.msgBlock.Transactions[i])
+			tx.SetIndex(i)
+			b.transactions[i] = tx
+		}
 
-			size := b.msgBlock.Transactions[i].SerializeSize()
-
-			// The block may not always have the serializedBlock.
-			if len(b.serializedBlock) > 0 {
-				// This allows for the reuse of the already
-				// serialized tx.
-				newTx.setBytes(
-					b.serializedBlock[offset : offset+size],
-				)
-
-				// Increment offset for this block.
-				offset += size
+		// Tx may already have wrapped an earlier transaction. Its bytes
+		// still count towards the position of every following transaction.
+		if len(b.serializedBlock) > 0 {
+			end := offset + b.msgBlock.Transactions[i].SerializeSize()
+			if end <= len(b.serializedBlock) {
+				tx.setBytes(b.serializedBlock[offset:end])
 			}
-
-			b.transactions[i] = newTx
+			offset = end
 		}
 	}
 
@@ -218,11 +213,10 @@ func (b *Block) TxLoc() ([]wire.TxLoc, error) {
 	rbuf := bytes.NewBuffer(rawMsg)
 
 	var mblock wire.MsgBlock
-	txLocs, err := mblock.DeserializeTxLoc(rbuf)
-	if err != nil {
-		return nil, err
+	if btg := b.msgBlock.Header.BTG; btg != nil {
+		return mblock.DeserializeTxLocBTG(rbuf, btg.ActivationHeight)
 	}
-	return txLocs, err
+	return mblock.DeserializeTxLoc(rbuf)
 }
 
 // Height returns the saved height of the block in the block chain.  This value

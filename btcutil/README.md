@@ -1,6 +1,23 @@
 btcutil
 =======
 
+## Bitcoin Gold service usage
+
+Use this v1 module together with the matching BTG chain module. Keep the
+`github.com/btcsuite/btcd/btcutil` import path and select both sources in
+your service's main module. Use `chaincfg.BTGMainNetParams` or
+`chaincfg.BTGRegressionNetParams` when decoding an address and check
+`IsForNet` against the selected network. Store amounts as integer satoshis.
+Use `btcutil.Amount(satoshis)` for integer inputs. `NewAmount` takes whole-coin
+units and rounds to the nearest satoshi.
+
+From this directory, run `GOWORK=off go test -count=1 ./...` with Go 1.26
+or later. The historical btgsuite/btgutil repository is a compatibility
+reference. Existing wallets also need their original derivation paths.
+[Chain module and Core usage](../README.md)
+
+## Upstream btcutil
+
 [![Build Status](https://github.com/btcsuite/btcd/btcutil/workflows/Build%20and%20Test/badge.svg)](https://github.com/btcsuite/btcd/btcutil/actions)
 [![ISC License](https://img.shields.io/badge/license-ISC-blue.svg)](http://copyfree.org)
 [![GoDoc](https://img.shields.io/badge/godoc-reference-blue.svg)](https://godoc.org/github.com/btcsuite/btcd/btcutil)

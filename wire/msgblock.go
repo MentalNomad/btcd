@@ -148,15 +148,27 @@ func (msg *MsgBlock) DeserializeNoWitness(r io.Reader) error {
 // start and length of each transaction within the raw data that is being
 // deserialized.
 func (msg *MsgBlock) DeserializeTxLoc(r *bytes.Buffer) ([]TxLoc, error) {
+	return msg.deserializeTxLoc(r, nil)
+}
+
+// DeserializeTxLocBTG returns transaction positions in Core's extended block
+// encoding. The activation height selects how the decoded header is hashed.
+func (msg *MsgBlock) DeserializeTxLocBTG(r *bytes.Buffer, activationHeight uint32) ([]TxLoc, error) {
+	return msg.deserializeTxLoc(r, &activationHeight)
+}
+
+func (msg *MsgBlock) deserializeTxLoc(r *bytes.Buffer, activationHeight *uint32) ([]TxLoc, error) {
 	fullLen := r.Len()
 
 	buf := binarySerializer.Borrow()
 	defer binarySerializer.Return(buf)
 
-	// At the current time, there is no difference between the wire encoding
-	// at protocol version 0 and the stable long-term storage format.  As
-	// a result, make use of existing wire protocol functions.
-	err := readBlockHeaderBuf(r, 0, &msg.Header, buf)
+	var err error
+	if activationHeight == nil {
+		err = readBlockHeaderBuf(r, 0, &msg.Header, buf)
+	} else {
+		err = msg.Header.DeserializeBTG(r, *activationHeight)
+	}
 	if err != nil {
 		return nil, err
 	}
